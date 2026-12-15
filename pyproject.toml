@@ -65,7 +65,7 @@ dependencies = [
     # accepting that group alone silently downgrades the floor deepagents needs.
     # Raise these together with the deepagents pin, never separately.
     "deepagents==0.7.23",
-    "langchain>=1.5.2",
+    "langchain>=1.6.0",
     "langchain-core>=1.9.1",
     "langchain-community>=0.4.2",
     "langgraph>=1.2.25",
@@ -78,19 +78,19 @@ dependencies = [
     # [project.optional-dependencies] would therefore be missing on every cloud
     # deployment — so it lives here, not there. The per-provider extras below are
     # kept only as back-compat aliases.
-    "langchain-openai>=1.8.7",
-    "langchain-anthropic>=1.9.0",
+    "langchain-openai>=1.8.9",
+    "langchain-anthropic>=1.9.1",
     "langchain-ollama>=1.2.0",
     "langchain-google-genai>=4.4.0",
     "langchain-google-vertexai>=3.3.0",
     "langchain-groq>=1.2.1",
-    "langchain-mistralai>=1.2.0",
+    "langchain-mistralai>=1.2.1",
     "langchain-deepseek>=1.2.1",
     "langchain-xai>=1.4.1",
     "langchain-cohere>=0.6.0",
-    "langchain-fireworks>=1.8.0",
+    "langchain-fireworks>=1.8.1",
     "langchain-together>=0.2.0",
-    "langchain-aws>=1.10.0",
+    "langchain-aws>=1.10.3",
     "langchain-nvidia-ai-endpoints>=1.5.0",
     "langchain-perplexity>=1.5.0",
     # Moved out of optional-dependencies so cloud (DO) deploys get them too —
@@ -179,11 +179,11 @@ dependencies = [
     # substring (CVE-2026-71433 / GHSA-47pj-3jcm-6whg, filed against the postgres
     # package; the sqlite package shipped the same bug and the same fix in 3.1.1).
     # Both stores are used — see core/stores.py.
-    "langgraph-checkpoint-sqlite>=3.1.3",
+    "langgraph-checkpoint-sqlite>=3.2.0",
     # Postgres is the default persistence backend (concurrent writes + pooling),
     # so its packages ship in the base install. SQLite stays bundled above as the
     # opt-out backend and for the threads.db → Postgres migration reader.
-    "langgraph-checkpoint-postgres>=3.2.1",
+    "langgraph-checkpoint-postgres>=3.3.0",
     "psycopg[binary,pool]>=3.3.9",
     "yfinance>=1.8.0",
     "stripe>=17.1.0",
@@ -214,14 +214,14 @@ dependencies = [
 # `uv add "olano[groq]"` / `pip install .[xai]` commands keep resolving.
 google = ["langchain-google-genai>=4.4.0", "langchain-google-vertexai>=3.3.0"]
 groq = ["langchain-groq>=1.2.1"]
-mistral = ["langchain-mistralai>=1.2.0"]
+mistral = ["langchain-mistralai>=1.2.1"]
 deepseek = ["langchain-deepseek>=1.2.1"]
 xai = ["langchain-xai>=1.4.1"]
 openrouter = ["langchain-openrouter>=0.3.0"]
 cohere = ["langchain-cohere>=0.6.0"]
-fireworks = ["langchain-fireworks>=1.8.0"]
+fireworks = ["langchain-fireworks>=1.8.1"]
 together = ["langchain-together>=0.2.0"]
-aws = ["langchain-aws>=1.10.0"]
+aws = ["langchain-aws>=1.10.3"]
 nvidia = ["langchain-nvidia-ai-endpoints>=1.5.0"]
 perplexity = ["langchain-perplexity>=1.5.0"]
 litellm = ["langchain-litellm>=0.11.0"]
@@ -252,11 +252,11 @@ discord-voice = ["davey>=0.2.0"]
 all-providers = [
     "langchain-google-genai>=4.4.0",
     "langchain-groq>=1.2.1",
-    "langchain-mistralai>=1.2.0",
+    "langchain-mistralai>=1.2.1",
     "langchain-deepseek>=1.2.1",
     "langchain-xai>=1.4.1",
     "langchain-cohere>=0.6.0",
-    "langchain-fireworks>=1.8.0",
+    "langchain-fireworks>=1.8.1",
     "langchain-together>=0.2.0",
     "langchain-nvidia-ai-endpoints>=1.5.0",
     "langchain-perplexity>=1.5.0",
