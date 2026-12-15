@@ -8,7 +8,7 @@ import os
 # QQBot adapter version — bump on functional changes to the adapter package.
 # ---------------------------------------------------------------------------
 
-QQBOT_VERSION = "1.1.0"
+QQBOT_VERSION = "1.1.1"
 
 # ---------------------------------------------------------------------------
 # API endpoints
@@ -18,8 +18,8 @@ QQBOT_VERSION = "1.1.0"
 # or test environments.  Default: q.qq.com (production).
 PORTAL_HOST = os.getenv("QQ_PORTAL_HOST", "q.qq.com")
 
-API_BASE = "https://api.sgroup.qq.com"
-TOKEN_URL = "https://bots.qq.com/app/getAppAccessToken"
+API_BASE = "https://api.bot.qq.com"
+TOKEN_URL = f"{API_BASE}/app/getAppAccessToken"
 GATEWAY_URL_PATH = "/gateway"
 
 # QR-code onboard endpoints (on the portal host)

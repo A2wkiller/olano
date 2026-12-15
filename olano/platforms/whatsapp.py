@@ -269,6 +269,15 @@ def bridge_dependencies_outdated(bridge_dir: Path) -> bool:
     return False
 
 
+class BridgeStartupExit(ValueError):
+    """Preserve process evidence for pairing, including exits in the startup window."""
+
+    def __init__(self, process: subprocess.Popen, log: Path) -> None:
+        super().__init__(f"The WhatsApp bridge exited on startup (code {process.returncode}).")
+        self.process = process
+        self.log = log
+
+
 class WhatsAppAdapter(BasePlatformAdapter):
     """
     WhatsApp adapter.
@@ -495,9 +504,7 @@ class WhatsAppAdapter(BasePlatformAdapter):
         # Fail fast if node exits immediately (bad script, missing dep, EADDRINUSE).
         time.sleep(1.5)
         if proc.poll() is not None:
-            raise ValueError(
-                f"The WhatsApp bridge exited on startup (code {proc.returncode}). Log: {log_path}"
-            )
+            raise BridgeStartupExit(proc, log_path)
         return port, proc, log_path
 
     def __init__(self, config: PlatformConfig, agent_name: str = ""):

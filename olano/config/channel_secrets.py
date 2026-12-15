@@ -74,6 +74,8 @@ CHANNEL_SECRET_KEYS: dict[str, dict[str, str]] = {
     },
     "matrix": {"token": "MATRIX_ACCESS_TOKEN"},
     "mattermost": {"token": "MATTERMOST_TOKEN"},
+    "feishu": {"app_secret": "FEISHU_APP_SECRET"},  # Lark shares this adapter.
+    "dingtalk": {"client_secret": "DINGTALK_CLIENT_SECRET"},
     "wecom": {"secret": "WECOM_SECRET"},
     "weixin": {"app_token": "WEIXIN_APP_TOKEN"},
     "bluebubbles": {"password": "BLUEBUBBLES_PASSWORD"},
@@ -119,6 +121,8 @@ CHANNEL_CREDENTIAL_FIELDS: dict[str, tuple[str, ...]] = {
     "whatsapp_meta_api": ("access_token", "app_secret"),
     "matrix": ("token",),
     "mattermost": ("token",),
+    "feishu": ("app_secret",),
+    "dingtalk": ("client_secret",),
     "wecom": ("secret",),
     "weixin": ("app_token",),
     "bluebubbles": ("password",),
@@ -564,7 +568,7 @@ def _store(vault: Any, agent: str, pending: PendingSecret) -> bool:
             "Could not vault %s for agent '%s' (%s) — leaving it in agent.json5.",
             pending.vault_key,
             agent,
-            exc,
+            type(exc).__name__,
         )
         return False
     return True

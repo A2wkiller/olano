@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from olano.config.channel_secrets import credential_fields, is_reference
 from olano.magic_links.flows import (
     APPLY_NONE,
     APPLY_RESTART_NEEDED,
@@ -49,6 +50,13 @@ def _persist_channel_entry(agent: str, entry: dict[str, Any]) -> None:
     """Merge *entry* into the agent's ``channels`` (replace same-type entry,
     else append) through the validated admin path. Secrets in the entry are
     vaulted by ``_vault_channel_secrets`` inside ``update_agent``."""
+    from olano.deployment.locks import deployment_write_lock
+
+    with deployment_write_lock():
+        _merge_and_save(agent, entry)
+
+
+def _merge_and_save(agent: str, entry: dict[str, Any]) -> None:
     from olano.admin import agents as admin_agents
     from olano.config.loader import load_agent_config
 
@@ -68,13 +76,20 @@ def _persist_channel_entry(agent: str, entry: dict[str, Any]) -> None:
             # reconnect replaces the credentials it names, nothing else.
             if isinstance(raw.get("extra"), dict) and isinstance(entry.get("extra"), dict):
                 merged["extra"] = {**raw["extra"], **entry["extra"]}
+            # A legacy nested value would win over the fresh vault value at boot.
+            if isinstance(merged.get("extra"), dict):
+                extra = dict(merged["extra"])
+                for field in credential_fields(entry["type"]):
+                    if field in entry:
+                        extra.pop(field, None)
+                merged["extra"] = extra
             channels.append(merged)
             replaced = True
         else:
             channels.append(raw)
     if not replaced:
         channels.append(entry)
-    admin_agents.update_agent(agent, {"channels": channels})
+    admin_agents.update_agent(agent, {"channels": channels}, require_channel_vault=True)
 
 
 class ChannelConnectFlow(BaseFlow):
@@ -239,16 +254,11 @@ class ChannelConnectFlow(BaseFlow):
         missing = [f.label for f in connector.fields if f.required and not creds.get(f.name)]
         if missing:
             raise ValueError(f"Missing: {', '.join(missing)}.")
+        if any(is_reference(value) for value in creds.values()):
+            raise ValueError("Enter the actual values from the service, without references.")
         identity = await connector.validate(creds)
-        detail = self._complete_platform(link, connector, identity=identity, creds=creds)
+        self._complete_platform(link, connector, identity=identity, creds=creds)
         self._set_active(link, "")
-
-        def _apply(current: LinkRecord) -> None:
-            completed = dict(current.params.get("completed") or {})
-            completed[connector.platform] = detail
-            current.params["completed"] = completed
-
-        self._mutate(link, _apply)
         return {"status": STATUS_IN_PROGRESS}
 
     async def _pair_code(self, link: LinkRecord, fields: dict[str, str]) -> dict[str, Any]:
@@ -270,6 +280,14 @@ class ChannelConnectFlow(BaseFlow):
             raise ValueError("Nothing is connected yet — connect at least one app first.")
         agent = str(link.params.get("agent") or "")
         summary = "; ".join(f"{k}: {v}" for k, v in completed.items())
+        if any(
+            (connector := channel_setup.get_connector(key)) and not connector.verifies
+            for key in completed
+        ):
+            return {
+                "status": STATUS_DONE,
+                "result": f"Channel settings saved for {agent}. {summary}.",
+            }
         # The connection, and nothing about the restart: whether one happened is
         # decided *after* this by post_complete, and asserting it here made the
         # notice claim a restart that may never have run. `watch` appends the
@@ -334,6 +352,19 @@ class ChannelConnectFlow(BaseFlow):
         overrides = (link.params.get("entries") or {}).get(connector.platform)
         if isinstance(overrides, dict):
             merged = dict(overrides)
+            # Operator policy is additive. Always save the type, credentials
+            # and region actually checked for this submission.
+            if connector.mode == "token":
+                merged.pop("type", None)
+                protected = {f.name for f in connector.fields} | set(connector.preset_extra)
+                for key in protected:
+                    merged.pop(key, None)
+                if not isinstance(merged.get("extra"), dict):
+                    merged.pop("extra", None)
+                else:
+                    merged["extra"] = {
+                        k: v for k, v in merged["extra"].items() if k not in protected
+                    }
             # Deep-merge `extra` so an operator override (allowlists, policy)
             # doesn't clobber what the connector pinned there (weixin bot_id).
             if isinstance(merged.get("extra"), dict) and isinstance(entry.get("extra"), dict):
@@ -343,7 +374,10 @@ class ChannelConnectFlow(BaseFlow):
             _persist_channel_entry(agent, entry)
         except Exception as exc:
             logger.warning(
-                "channel-connect: persist failed for %s/%s: %s", agent, connector.platform, exc
+                "channel-connect: persist failed for %s/%s: %s",
+                agent,
+                connector.platform,
+                type(exc).__name__,
             )
             raise ValueError(
                 f"Could not save the {connector.label} connection. Ask the operator "
@@ -358,6 +392,11 @@ class ChannelConnectFlow(BaseFlow):
 
         def _apply(current: LinkRecord) -> None:
             completed = dict(current.params.get("completed") or {})
+            # Lark and Feishu share one channel. Only the last save is active.
+            for key in list(completed):
+                other = channel_setup.get_connector(key)
+                if other and other.channel_type == connector.channel_type:
+                    del completed[key]
             completed[connector.platform] = detail
             current.params["completed"] = completed
             if current.params.get("active") == connector.platform:

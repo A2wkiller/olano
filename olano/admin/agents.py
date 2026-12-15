@@ -129,7 +129,9 @@ def set_external_access(
     return result
 
 
-def update_agent(name: str, updates: dict[str, Any]) -> dict[str, Any]:
+def update_agent(
+    name: str, updates: dict[str, Any], *, require_channel_vault: bool = False
+) -> dict[str, Any]:
     """Merge ``updates`` into an existing agent config and re-validate.
 
     Top-level keys in ``updates`` replace the corresponding config keys; the
@@ -147,6 +149,10 @@ def update_agent(name: str, updates: dict[str, Any]) -> dict[str, Any]:
         data.update(updates)
         data["name"] = name  # name is the identity — never let updates rename in place
         secrets = _vault_channel_secrets(name, data)
+        # Interactive onboarding promises vault storage. Never commit a fallback
+        # literal when the vault is locked or an individual write failed.
+        if require_channel_vault and secrets.get("plaintext_fields"):
+            raise ValueError("The agent vault could not store the channel credentials.")
         new_cfg = AgentConfig.model_validate(data)
         path = save_agent_config(new_cfg)
     return {"name": name, "path": str(path), "updated": sorted(updates.keys()), **secrets}
@@ -247,6 +253,7 @@ def _vault_channel_secrets(name: str, data: dict[str, Any]) -> dict[str, Any]:
         result["vaulted"] = [{"channel": c, "field": f, "key": k} for c, f, k in report.vaulted]
     if not report.vault_available:
         result["vault_locked"] = True
+    if report.left_in_config:
         result["plaintext_fields"] = [{"channel": c, "field": f} for c, f in report.left_in_config]
     return result
 

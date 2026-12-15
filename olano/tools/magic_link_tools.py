@@ -403,9 +403,10 @@ def magic_link_connect_channels(
     pair by scanning a QR (or a phone-number code); the others (Telegram,
     Discord, Slack, the two WhatsApp Business APIs, Feishu, Lark, DingTalk,
     WeCom, QQ, DeBox) take the credentials from that service's console, checked
-    live where the service allows it, with secrets stored in the vault. Each
-    connection is written to the agent's config and the agent restarts to go
-    live when the owner taps Finish. Signal and SMS are not offered here: they
+    where supported, with new secrets requiring an unlocked vault. Choose
+    either Feishu or Lark per agent. WeCom signs in on restart. DeBox checks
+    the App Key only. Finish requests an agent restart. Check delivery after
+    the restart. Signal and SMS are not offered here: they
     need server-side setup, so wire them with self_connect_platform.
 
     Non-blocking: returns a `url` + `pin` to send the owner, then your turn ends.
