@@ -389,8 +389,9 @@ class ChannelAcceptance(unittest.IsolatedAsyncioTestCase):
         for vault in (None, MagicMock()):
             if vault is not None:
                 vault.set.side_effect = RuntimeError("write failed")
-            with self.subTest(locked=vault is None), patch.object(
-                channel_secrets, "_resolve_vault", return_value=vault
+            with (
+                self.subTest(locked=vault is None),
+                patch.object(channel_secrets, "_resolve_vault", return_value=vault),
             ):
                 await self.refuse("wecom", WE)
 
@@ -404,7 +405,7 @@ class ChannelAcceptance(unittest.IsolatedAsyncioTestCase):
             "feishu": {
                 "type": "platform:wecom",
                 "extra": {"domain": "lark", "app_id": "other", "allowed_users": ["test"]},
-            }
+            },
         }
         creds = {"app_id": "cli_fixture", "app_secret": "fake-private"}
         await self.save("feishu", creds, (200, TENANT))
