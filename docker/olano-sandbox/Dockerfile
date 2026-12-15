@@ -2,7 +2,7 @@
 # gogcli ships no prebuilt release binaries, so build the pinned ref from source
 # in a throwaway Go stage and copy just the static binary into the final image.
 # Keeps the runtime image Go-toolchain-free.
-FROM golang:1.27.4-bookworm AS gog-builder
+FROM golang:1.27.5-bookworm AS gog-builder
 ARG GOGCLI_REF=v0.12.0
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git make \
     && rm -rf /var/lib/apt/lists/*
@@ -23,7 +23,7 @@ RUN git clone --depth 1 --branch ${GOGCLI_REF} https://github.com/steipete/gogcl
 # "schema" moves with it (lionclaw_docker._container_signature). Node 26's
 # binary links libatomic.so.1, which bookworm-slim does not carry, so
 # `libatomic1` is in the apt list below; without it `node` cannot start at all.
-FROM node:26.14.0-bookworm-slim AS node-runtime
+FROM node:26.15.0-bookworm-slim AS node-runtime
 
 
 FROM debian:bookworm-slim
