@@ -447,3 +447,17 @@ def test_reconnecting_keeps_the_settings_already_under_extra(monkeypatch):
     (saved,) = written["merli"]["channels"]
     assert saved["extra"]["allowed_users"] == ["+6581234567"]
     assert saved["extra"]["account_sid"] == _GOOD_CREDS["whatsapp_twilio"]["account_sid"]
+
+
+async def test_debox_validate_signs_the_request_the_way_the_adapter_does(monkeypatch):
+    seen: dict = {}
+
+    async def http(method, url, **kw):
+        seen.update(url=url, headers=kw.get("headers"))
+        return 200, {"ok": True, "result": {"name": "ShopBot"}}
+
+    monkeypatch.setattr(channel_setup, "_http_json", http)
+    assert await channel_setup.get_connector("debox").validate(_GOOD_CREDS["debox"]) == "ShopBot"
+    assert seen["url"].endswith("/openapi/bot/getMe")
+    assert seen["headers"]["X-API-KEY"] == "appkey"
+    assert {"nonce", "timestamp", "signature"} <= set(seen["headers"])

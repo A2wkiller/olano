@@ -720,29 +720,19 @@ class DeBoxConnector(ChannelConnector):
     )
 
     async def validate(self, creds: dict[str, str]) -> str:
-        import hashlib
-        import secrets
-        import uuid
+        from types import SimpleNamespace
 
-        from olano.platforms.debox import _BOT_GET_ME, DEFAULT_API_BASE
+        from olano.platforms.debox import _BOT_GET_ME, DEFAULT_API_BASE, DeBoxAdapter
 
         token = _need(creds, "token", "Paste the App Key.")
         api_secret = str(creds.get("api_secret") or "").strip()
-        # The same headers the adapter signs every Bot API request with.
-        nonce = str(secrets.randbelow(1_000_000_000))
-        timestamp = str(int(time.time()))
-        signature = hashlib.sha1(f"{api_secret}{nonce}{timestamp}".encode()).hexdigest()
+        # The adapter's own request signing, so DeBox's scheme has one definition.
+        # It reads only these two attributes.
+        headers = DeBoxAdapter._auth_headers(
+            SimpleNamespace(_token=token, _api_secret=api_secret)  # type: ignore[arg-type]
+        )
         status, body = await _check(
-            "DeBox",
-            "POST",
-            f"{DEFAULT_API_BASE}/openapi/{_BOT_GET_ME}",
-            headers={
-                "X-API-KEY": token,
-                "nonce": nonce,
-                "timestamp": timestamp,
-                "signature": signature,
-                "X-Request-Id": str(uuid.uuid4()),
-            },
+            "DeBox", "POST", f"{DEFAULT_API_BASE}/openapi/{_BOT_GET_ME}", headers=headers
         )
         if status != 200 or not body.get("ok"):
             raise ValueError(
