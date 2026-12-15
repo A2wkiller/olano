@@ -188,7 +188,7 @@ _VIDEO_PREFIX = "video/"
 
 _NO_PUBLIC_ORIGIN = (
     "this deployment has no public web address yet. Managed deployments have "
-    "one automatically; on a self-hosted install, set LIONCLAW_PUBLIC_URL to its "
+    "one automatically; on a self-hosted install, set OLANO_PUBLIC_URL to its "
     "public https address and restart, or open the dashboard once through that "
     "address"
 )

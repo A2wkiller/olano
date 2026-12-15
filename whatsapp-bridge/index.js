@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * WhatsApp HTTP bridge for Lionclaw.
+ * WhatsApp HTTP bridge for Olano.
  *
  * The Python adapter (olano/platforms/whatsapp.py) talks to this process
  * over HTTP on --port (default 3000).  Endpoints implemented here:
@@ -237,7 +237,7 @@ async function connect() {
     logger: silentLogger,
     syncFullHistory: false,
     markOnlineOnConnect: false,
-    browser: ['Lionclaw', 'Chrome', '1.0.0'],
+    browser: ['Olano', 'Chrome', '1.0.0'],
   });
 
   sock.ev.on('creds.update', saveCreds);

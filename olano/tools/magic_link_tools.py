@@ -384,10 +384,13 @@ def magic_link_request_file_edit(
 def magic_link_connect_channels(
     platforms: Annotated[
         str,
-        "Which messengers the setup page should offer, comma-separated: "
-        "'whatsapp', 'wechat' (the personal messenger; WeCom / Enterprise WeChat is "
-        "not a QR platform, wire it with self_connect_platform), 'telegram', "
-        "'discord', 'slack'. e.g. 'whatsapp, telegram'.",
+        "Which messengers the setup page should offer, comma-separated. By QR: "
+        "'whatsapp' (a personal or WhatsApp Business app number, linked like "
+        "WhatsApp Web), 'wechat' (the personal messenger). By credentials the "
+        "person pastes: 'whatsapp_meta_api' (WhatsApp Business on Meta's Cloud "
+        "API), 'whatsapp_twilio' (WhatsApp Business through Twilio), 'telegram', "
+        "'discord', 'slack', 'feishu', 'lark', 'dingtalk', 'wecom' (Enterprise "
+        "WeChat), 'qqbot', 'debox'. e.g. 'whatsapp, telegram'.",
     ],
     agent: Annotated[
         str, "Agent to connect the channels to. Defaults to you (the agent in this chat)."
@@ -395,12 +398,15 @@ def magic_link_connect_channels(
 ) -> str:
     """Send the owner a magic link to connect messengers to an agent — QR + tokens.
 
-    Use this to onboard an agent onto WhatsApp / WeChat / Telegram / Discord /
-    Slack without the owner touching the dashboard. The one page shows a button
-    per platform: WhatsApp and WeChat pair by scanning a QR (or a phone-number
-    code); Telegram/Discord/Slack take a bot token that is validated live and
-    stored in the vault. Each connection is written to the agent's config and
-    the agent restarts to go live when the owner taps Finish.
+    Use this to onboard an agent onto a messenger without the owner touching
+    the dashboard. The one page shows a button per platform: WhatsApp and WeChat
+    pair by scanning a QR (or a phone-number code); the others (Telegram,
+    Discord, Slack, the two WhatsApp Business APIs, Feishu, Lark, DingTalk,
+    WeCom, QQ, DeBox) take the credentials from that service's console, checked
+    live where the service allows it, with secrets stored in the vault. Each
+    connection is written to the agent's config and the agent restarts to go
+    live when the owner taps Finish. Signal and SMS are not offered here: they
+    need server-side setup, so wire them with self_connect_platform.
 
     Non-blocking: returns a `url` + `pin` to send the owner, then your turn ends.
     Do NOT poll — a background watcher posts the result back to this chat.
@@ -416,9 +422,11 @@ def magic_link_connect_channels(
             p.strip().lower() for p in str(platforms or "").replace(",", " ").split() if p.strip()
         ]
         if not picked:
+            from olano.platforms import channel_setup
+
+            known = ", ".join(c.platform for c in channel_setup.all_connectors())
             return _err(
-                "Say which messengers to offer, e.g. 'whatsapp, telegram'. "
-                "Available: whatsapp, wechat, telegram, discord, slack."
+                f"Say which messengers to offer, e.g. 'whatsapp, telegram'. Available: {known}."
             )
         return _mint("channel-connect", {"agent": agent_name, "platforms": picked})
     except Exception as exc:
