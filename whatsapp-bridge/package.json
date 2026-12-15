@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@hapi/boom": "^10.0.1",
-    "@whiskeysockets/baileys": "^7.0.2",
+    "@whiskeysockets/baileys": "^7.2.1",
     "pino": "^10.4.0",
     "qrcode-terminal": "^0.12.0"
   }
