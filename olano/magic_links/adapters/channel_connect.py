@@ -64,6 +64,10 @@ def _persist_channel_entry(agent: str, entry: dict[str, Any]) -> None:
             raw = {"type": str(existing)}
         if str(raw.get("type")) == str(entry.get("type")) and not replaced:
             merged = {**raw, **entry}
+            # Keep the settings already under `extra` (allowlists, policy): a
+            # reconnect replaces the credentials it names, nothing else.
+            if isinstance(raw.get("extra"), dict) and isinstance(entry.get("extra"), dict):
+                merged["extra"] = {**raw["extra"], **entry["extra"]}
             channels.append(merged)
             replaced = True
         else:
@@ -179,7 +183,7 @@ class ChannelConnectFlow(BaseFlow):
             active = connector.public()
             active["instructions"] = connector.instructions
             if connector.mode == "token":
-                active["fields"] = [f.public() for f in connector.fields]
+                active["fields"] = connector.public_fields()
                 active["cta"] = f"Connect {connector.label}"
             else:
                 pairing = channel_setup.pairing_state(_pairing_key(link, active_key))
@@ -232,7 +236,7 @@ class ChannelConnectFlow(BaseFlow):
         if connector.mode != "token":
             raise ValueError(f"{connector.label} pairs by QR — nothing to save here.")
         creds = {f.name: str(fields.get(f.name) or "").strip() for f in connector.fields}
-        missing = [f.label for f in connector.fields if not creds.get(f.name)]
+        missing = [f.label for f in connector.fields if f.required and not creds.get(f.name)]
         if missing:
             raise ValueError(f"Missing: {', '.join(missing)}.")
         identity = await connector.validate(creds)
@@ -345,7 +349,12 @@ class ChannelConnectFlow(BaseFlow):
                 f"Could not save the {connector.label} connection. Ask the operator "
                 "to check the server."
             ) from exc
-        detail = f"connected as {identity}" if identity else "connected"
+        if identity:
+            detail = f"connected as {identity}"
+        elif connector.mode == "token" and not connector.verifies:
+            detail = "saved; checked when the agent restarts"
+        else:
+            detail = "connected"
 
         def _apply(current: LinkRecord) -> None:
             completed = dict(current.params.get("completed") or {})

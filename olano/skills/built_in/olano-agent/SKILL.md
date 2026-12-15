@@ -307,9 +307,14 @@ need JavaScript, clicking or a signed-in account.
 - `self_list_platforms` — what this box can connect; entries marked `qr` pair
   by scanning.
 - **Best for a person on their phone:** `magic_link_connect_channels("telegram,whatsapp")`
-  — one link walks them through each platform (QR for WhatsApp/WeChat, a
-  live-validated bot token for Telegram/Discord/Slack), writes the channel
-  and the token to your config and vault, and restarts you when they finish.
+  — one link walks them through each platform (QR for WhatsApp/WeChat;
+  pasted credentials, checked live, for Telegram, Discord, Slack, Feishu,
+  Lark, DingTalk, QQ, DeBox, WeCom and the two WhatsApp Business APIs,
+  `whatsapp_meta_api` and `whatsapp_twilio`), writes the channel and the
+  secrets to your config and vault, and restarts you when they finish.
+  Plain `whatsapp` is the QR link of a phone's WhatsApp or WhatsApp Business
+  app; pick one of the two API platforms when the number lives in Meta's
+  developer tools or in Twilio.
 - Direct routes: `self_connect_whatsapp` / `self_connect_weixin` show a QR in
   the chat; `self_connect_platform(platform_type, settings)` writes a token
   platform — the token goes to the vault automatically, never into config.
