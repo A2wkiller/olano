@@ -964,7 +964,7 @@ const platformFields: Record<string, ConnectorFieldDef[]> = {
     }),
     field("device_id", "catalog.matrix.deviceId.label", "behavior", {
       extraKey: "device_id",
-      placeholder: "LIONCLAW-MERLI",
+      placeholder: "OLANO-MERLI",
       help: "catalog.matrix.deviceId.help",
     }),
     field("allowed_users", "catalog.matrix.allowedUsers.label", "allow", {
