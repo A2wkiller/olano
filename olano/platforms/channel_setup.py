@@ -146,6 +146,10 @@ class PairingState:
     agent: str = ""  # the agent being paired
     extra_overrides: dict[str, Any] = field(default_factory=dict)  # channel entry overrides
     bridge_spawned: bool = False  # True once we've spawned a bridge for this session
+    bridge_proc: Any = None  # the bridge process this session spawned, if any
+    bridge_log: Any = None  # its log file (Path)
+    bridge_log_offset: int = 0  # log size before the spawn: what follows is this run's
+    session_reset: bool = False  # True once a logged-out session was cleared and respawned
 
     def touch(self) -> None:
         self.updated_at = time.time()
@@ -350,6 +354,15 @@ class WhatsAppConnector(ChannelConnector):
     #: How long a pairing session keeps running without success.
     PAIR_TIMEOUT_SECONDS = 600
 
+    #: Seconds between health polls while pairing.
+    POLL_SECONDS = 2.0
+
+    #: Shown when the bridge is not answering yet. Never the raw socket error.
+    NOT_READY = "WhatsApp is still starting. Wait a few seconds and try again."
+
+    #: What the bridge writes before it exits on a session WhatsApp revoked.
+    LOGGED_OUT_MARKER = "Logged out by WhatsApp"
+
     async def start_pairing(self, key: str, agent: str, extra: dict[str, Any]) -> None:
         state = _begin(key)
         if state is None:
@@ -374,6 +387,12 @@ class WhatsAppConnector(ChannelConnector):
         # ensure one is running (idempotent — a live bridge is reused).
         await self._ensure_bridge(key, agent, extra)
         port, _ = WhatsAppAdapter.resolve_runtime_layout(agent, extra)
+        # A bridge that is not answering yet (still starting, or being restarted
+        # after a stale session was cleared) is a "wait", not a transport error.
+        if await self._bridge_health(port) is None:
+            if state is not None and state.status == "error":
+                raise ValueError(state.detail or "WhatsApp could not be started.")
+            raise ValueError(self.NOT_READY)
         import aiohttp
 
         try:
@@ -392,7 +411,8 @@ class WhatsAppConnector(ChannelConnector):
         except ValueError:
             raise
         except Exception as exc:
-            raise ValueError(f"Could not reach the WhatsApp bridge: {exc}") from exc
+            logger.warning("whatsapp pair-code (%s) failed: %s", key, exc)
+            raise ValueError(self.NOT_READY) from exc
         if not code:
             raise ValueError("The bridge returned no pairing code — try the QR instead.")
         state = pairing_state(key)
@@ -451,17 +471,87 @@ class WhatsAppConnector(ChannelConnector):
         state = pairing_state(key)
         if state is not None and state.bridge_spawned:
             return port  # our spawn is still coming up; don't double-spawn
-        # Blocking spawn (npm install, port cleanup) off the event loop.
-        _, proc, _log = await asyncio.to_thread(WhatsAppAdapter.spawn_pairing_bridge, agent, extra)
-        if state is not None:
-            state.bridge_spawned = True
-
-            def _kill() -> None:
-                with contextlib.suppress(Exception):
-                    proc.terminate()
-
-            state.cleanup = _kill
+        await self._spawn(state, agent, extra)
         return port
+
+    async def _spawn(self, state: PairingState | None, agent: str, extra: dict[str, Any]) -> None:
+        """Spawn the bundled bridge and remember the process and where its log
+        starts, so the poll can tell "still starting" from "exited", and why."""
+        from olano.platforms.whatsapp import WhatsAppAdapter
+
+        _, session_path = WhatsAppAdapter.resolve_runtime_layout(agent, extra)
+        log_path = session_path.parent / "bridge.log"
+        try:
+            offset = log_path.stat().st_size
+        except OSError:
+            offset = 0
+        if state is not None:
+            # Claimed before the (slow) spawn so a second caller does not start another.
+            state.bridge_spawned = True
+        try:
+            # Blocking spawn (npm install, port cleanup) off the event loop.
+            _, proc, log = await asyncio.to_thread(
+                WhatsAppAdapter.spawn_pairing_bridge, agent, extra
+            )
+        except Exception:
+            if state is not None:
+                state.bridge_spawned = False
+            raise
+        if state is None:
+            return
+        state.bridge_proc = proc
+        state.bridge_log = log
+        state.bridge_log_offset = offset
+
+        def _kill() -> None:
+            with contextlib.suppress(Exception):
+                proc.terminate()
+
+        state.cleanup = _kill
+
+    @staticmethod
+    def _log_since_spawn(state: PairingState) -> str:
+        try:
+            with open(state.bridge_log, "rb") as fh:
+                fh.seek(state.bridge_log_offset)
+                return fh.read().decode("utf-8", "replace")
+        except Exception:
+            return ""
+
+    async def _recover_exited_bridge(self, state: PairingState) -> None:
+        """The bridge this session spawned has exited. A session WhatsApp revoked
+        (the device was unlinked on the phone) makes the bridge exit a few
+        seconds after it starts, which used to leave the page on "Starting
+        WhatsApp…" with no code until the link expired. Clear that session and
+        start again, once; anything else is reported."""
+        import shutil
+
+        from olano.platforms.whatsapp import WhatsAppAdapter
+
+        proc = state.bridge_proc
+        logged_out = self.LOGGED_OUT_MARKER in self._log_since_spawn(state)
+        if not logged_out or state.session_reset:
+            raise ValueError(
+                "WhatsApp could not be started on the server "
+                f"(the bridge stopped with code {getattr(proc, 'returncode', '?')}). "
+                "Open a fresh link to try again; if it keeps happening, ask the "
+                "person who runs this deployment to check the WhatsApp bridge log."
+            )
+        state.session_reset = True
+        agent, extra = state.agent, dict(state.extra_overrides)
+        _, session_path = WhatsAppAdapter.resolve_runtime_layout(agent, extra)
+
+        def _clear() -> None:
+            shutil.rmtree(session_path, ignore_errors=True)
+            session_path.mkdir(parents=True, exist_ok=True)
+
+        await asyncio.to_thread(_clear)
+        logger.info("whatsapp pairing (%s): cleared a logged-out session, respawning", state.key)
+        state.status = "waiting"
+        state.detail = "The old WhatsApp link had expired. Preparing a new code…"
+        state.touch()
+        state.bridge_proc = None
+        await self._spawn(state, agent, extra)
 
     async def _pair(self, state: PairingState) -> None:
         from olano.platforms.whatsapp import WhatsAppAdapter
@@ -500,7 +590,9 @@ class WhatsAppConnector(ChannelConnector):
                     state.status = "waiting"
                     state.detail = "Starting WhatsApp…"
                     state.touch()
-            await asyncio.sleep(2)
+            elif state.bridge_proc is not None and state.bridge_proc.poll() is not None:
+                await self._recover_exited_bridge(state)
+            await asyncio.sleep(self.POLL_SECONDS)
         raise ValueError("Pairing timed out — open a fresh link to try again.")
 
 
