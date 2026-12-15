@@ -7,13 +7,13 @@
       
       
       
-        <link rel="canonical" href="https://docs.olano.ai/1.1/feature-guides/ask-the-agent/">
+        <link rel="canonical" href="https://docs.olano.ai/1.2/feature-guides/ask-the-agent/">
       
       
         <link rel="prev" href="../budgets/">
       
       
-        <link rel="next" href="../a2a-and-mcp/">
+        <link rel="next" href="../moving-from-openclaw-or-hermes/">
       
       
         
@@ -1275,6 +1275,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1484,6 +1488,34 @@
     
   
     MCP servers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coding-agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coding agents
   
 
     
@@ -1976,6 +2008,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../moving-from-openclaw-or-hermes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from OpenClaw or Hermes Agent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../a2a-and-mcp/" class="md-nav__link">
         
   
@@ -2289,7 +2349,7 @@ has the knobs). Every agent has these tools by default:</p>
 <tr>
 <td>Connect a messenger</td>
 <td><code>magic_link_connect_channels</code></td>
-<td>one page per platform: QR for WhatsApp/WeChat, a validated bot token for Telegram/Discord/Slack</td>
+<td>one page per platform: QR for WhatsApp and WeChat (WhatsApp also offers a phone-number pairing code); pasted credentials, checked against the service before anything is saved, for Telegram, Discord, Slack, WhatsApp Business on Meta's Cloud API or on Twilio, Feishu, Lark, DingTalk, QQ and DeBox; WeCom credentials are saved and checked when the agent restarts. Signal and SMS need server-side setup and are connected from the agent's Connectors tab instead</td>
 </tr>
 <tr>
 <td>Edit the bot's instructions</td>
@@ -2442,7 +2502,7 @@ card, and it narrates what you are approving. Ask it to:</p>
 </tr>
 <tr>
 <td>Skills and subagents</td>
-<td><code>olano_list_skills</code>, <code>olano_list_builtin_skills</code>, <code>olano_create_skill</code>, <code>olano_install_skill</code>, <code>olano_repair_skill_names</code>; <code>olano_list_subagents</code>, <code>olano_add_subagent</code>, <code>olano_toggle_subagent</code></td>
+<td><code>olano_list_skills</code>, <code>olano_list_builtin_skills</code>, <code>olano_create_skill</code>, <code>olano_install_skill</code>, <code>olano_list_repo_skills</code>, <code>olano_install_skill_from_repo</code>, <code>olano_repair_skill_names</code>; <code>olano_list_subagents</code>, <code>olano_add_subagent</code>, <code>olano_toggle_subagent</code></td>
 </tr>
 <tr>
 <td>Teammates and access</td>
@@ -2458,7 +2518,11 @@ card, and it narrates what you are approving. Ask it to:</p>
 </tr>
 <tr>
 <td>Another agent's files</td>
-<td><code>olano_list_agent_workspace</code>, <code>olano_read_agent_file</code>, <code>olano_write_agent_file</code>, <code>olano_run_agent_command</code></td>
+<td><code>olano_list_agent_workspace</code>, <code>olano_read_agent_file</code>, <code>olano_write_agent_file</code> (writes text, or copies a file or folder from AgentFather's own workspace), <code>olano_run_agent_command</code></td>
+</tr>
+<tr>
+<td>Move from OpenClaw or Hermes Agent</td>
+<td>the <code>olano-import</code> skill reads an export you upload, shows the plan, and applies it with the tools above once you say yes (see <a href="../moving-from-openclaw-or-hermes/">Moving from OpenClaw or Hermes Agent</a>)</td>
 </tr>
 <tr>
 <td>Try an agent out</td>
@@ -2590,13 +2654,13 @@ map of the platform) and <strong>olano-cloud</strong> (plans, credits and usage)
         
         
           
-          <a href="../a2a-and-mcp/" class="md-footer__link md-footer__link--next" aria-label="Next: Beyond the deployment, A2A and MCP">
+          <a href="../moving-from-openclaw-or-hermes/" class="md-footer__link md-footer__link--next" aria-label="Next: Moving from OpenClaw or Hermes Agent">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Beyond the deployment, A2A and MCP
+                Moving from OpenClaw or Hermes Agent
               </div>
             </div>
             <div class="md-footer__button md-icon">

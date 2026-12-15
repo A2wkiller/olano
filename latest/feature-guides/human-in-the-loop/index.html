@@ -7,7 +7,7 @@
       
       
       
-        <link rel="canonical" href="https://docs.olano.ai/1.1/feature-guides/human-in-the-loop/">
+        <link rel="canonical" href="https://docs.olano.ai/1.2/feature-guides/human-in-the-loop/">
       
       
         <link rel="prev" href="../agent-to-agent/">
@@ -1275,6 +1275,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1494,6 +1498,34 @@
     
   
     MCP servers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../coding-agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coding agents
   
 
     
@@ -1878,6 +1910,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../moving-from-openclaw-or-hermes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from OpenClaw or Hermes Agent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../a2a-and-mcp/" class="md-nav__link">
         
   
@@ -2108,6 +2168,12 @@ exact action described, and the agent waits for your decision (up to
 </table>
 <p><strong>2. Toggles</strong> add categories on top: <code>security.hitl_write_tools: true</code> adds
 external writes; <code>security.hitl_shell: true</code> adds shell commands.</p>
+<p><em>Shell commands</em> means everything that runs code: the shell and <code>execute</code>
+tools, Node scripts (<code>node_run</code>), page deploys (<code>pages_deploy</code>, whose build
+and start commands run later in the sandbox), coding agent runs
+(<code>coding_agent_run</code>, see <a href="../coding-agents/">Coding agents</a>) and self-update.
+A command's card shows its exact text; a coding agent run's card shows the
+task and the folder, because the coding agent chooses its own commands.</p>
 <p><strong>3. Per-tool overrides</strong> win over everything:
 <code>security.tools.&lt;tool_name&gt;.approval</code> set to <code>"always"</code> or <code>"never"</code>.</p>
 <p><code>security.hitl_enabled: false</code> is the master off switch — full autonomy, no
@@ -2119,7 +2185,8 @@ that turns either off, and neither the chat's <em>Auto</em> mode nor <em>Accept 
 remembered "always allow", a scheduled run or a background run approves one on
 a person's behalf.</p>
 <p><code>security.hitl_auto_approve_low_risk</code> (default <code>true</code>) lets clearly-safe actions
-through without asking, so the queue stays meaningful.</p>
+(such as a read-only shell command) through without asking, so the queue stays
+meaningful. It never approves a coding agent run.</p>
 <p>Cortex has its own approval setting. <code>cognition.auto_approve</code> decides whether
 background work skips the queue, but <code>cognition.approval_required</code> — default
 <code>["external_send", "irreversible", "identity_edit"]</code> — always needs a human,

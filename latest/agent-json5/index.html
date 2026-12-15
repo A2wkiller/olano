@@ -7,7 +7,7 @@
       
       
       
-        <link rel="canonical" href="https://docs.olano.ai/1.1/agent-json5/">
+        <link rel="canonical" href="https://docs.olano.ai/1.2/agent-json5/">
       
       
         <link rel="prev" href="../dashboard/admin/">
@@ -1678,6 +1678,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -1887,6 +1891,34 @@
     
   
     MCP servers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../feature-guides/coding-agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Coding agents
   
 
     
@@ -2251,6 +2283,34 @@
     
   
     Ask the agent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../feature-guides/moving-from-openclaw-or-hermes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from OpenClaw or Hermes Agent
   
 
     
@@ -2821,6 +2881,13 @@
 comments, trailing commas and unquoted keys are allowed. Most people edit it
 through the dashboard's Agents tab; this section is the complete field list for
 when you edit it directly, or when an agent writes one for you.</p>
+<p>When an agent changes a configuration through its tools (an agent adding a
+toolkit to itself, or AgentFather editing another agent), only the fields that
+changed are written back. A field you never set stays unset, so the agent keeps
+following its default, and <code>tools</code> gains or loses only the names the edit
+touched, never the default tools every agent gets anyway. Any save made for
+you, from the dashboard or by an agent, writes plain JSON, so comments in the
+file do not survive it.</p>
 <p><code>${VAR}</code> in a string is expanded from the environment when the file loads.
 <strong>Never put a secret in this file</strong> — put it in the vault and reference it by
 name (see <a href="../feature-guides/channels-and-connectors/">Channels and connectors</a>).</p>
@@ -4877,7 +4944,7 @@ turn they cost small.</p>
 <td><code>skill_audit</code></td>
 <td>boolean</td>
 <td><code>true</code></td>
-<td>Audit skills before running them.</td>
+<td>Check each skill's <code>SKILL.md</code> for dangerous patterns (such as <code>eval(</code>, <code>rm -rf</code>, piping a download into a shell, or a hardcoded credential) before the agent is told about the skill. A flagged skill stays on disk and stays listed (marked skipped), but it is left out of the agent's prompt. Skills are checked when the agent starts, and a skill installed or replaced later is checked before the agent's next new conversation can see it. <code>false</code> turns the check off for this agent.</td>
 </tr>
 <tr>
 <td><code>skill_audit_level</code></td>
@@ -5444,7 +5511,7 @@ Discord accepts hyphens, but skips a name longer than 32 characters.</p>
 </tr>
 <tr>
 <td><code>lionclaw_docker</code></td>
-<td>Run the agent's tools in a container (the value keeps Olano's previous name, lionclaw). Options: <code>persistent</code>, <code>image</code>, <code>network</code> (<code>"none"</code> | <code>"bridge"</code> | <code>"host"</code>), <code>snapshot_on_stop</code>, <code>memory</code>, <code>cpus</code>. See the note below before choosing it.</td>
+<td>Run the agent's tools in a container (the value keeps Olano's previous name, lionclaw). Options: <code>persistent</code>, <code>image</code>, <code>network</code> (<code>"none"</code> | <code>"bridge"</code> | <code>"host"</code>; the default is <code>"none"</code>, no network at all, so nothing in the container reaches pip, npm or a model provider until you set <code>"bridge"</code>), <code>snapshot_on_stop</code>, <code>memory</code>, <code>cpus</code>. See the note below before choosing it.</td>
 </tr>
 <tr>
 <td><code>daytona</code>, <code>modal</code>, <code>runloop</code>, <code>agentcore</code>, <code>langsmith</code></td>
