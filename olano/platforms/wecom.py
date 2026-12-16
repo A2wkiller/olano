@@ -318,10 +318,13 @@ class WeComAdapter(BasePlatformAdapter):
         )
 
         auth_payload = await self._wait_for_handshake(req_id)
-        errcode = auth_payload.get("errcode", 0)
-        if errcode not in (0, None):
-            errmsg = auth_payload.get("errmsg", "authentication failed")
-            raise RuntimeError(f"{errmsg} (errcode={errcode})")
+        # Like WeCom's SDK, require an explicit numeric zero on the matching
+        # subscribe acknowledgement. A missing field cannot prove sign-in.
+        errcode = auth_payload.get("errcode")
+        if not isinstance(errcode, int) or isinstance(errcode, bool):
+            raise RuntimeError("WeCom returned an invalid authentication acknowledgement.")
+        if errcode != 0:
+            raise RuntimeError(f"WeCom authentication failed (errcode={errcode})")
 
     async def _wait_for_handshake(self, req_id: str) -> dict[str, Any]:
         """Wait for the subscribe acknowledgement."""

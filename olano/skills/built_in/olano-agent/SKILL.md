@@ -308,10 +308,11 @@ need JavaScript, clicking or a signed-in account.
   by scanning.
 - **Best for a person on their phone:** `magic_link_connect_channels("telegram,whatsapp")`
   — one link walks them through each platform (QR for WhatsApp/WeChat;
-  pasted credentials, checked live, for Telegram, Discord, Slack, Feishu,
-  Lark, DingTalk, QQ, DeBox, WeCom and the two WhatsApp Business APIs,
-  `whatsapp_meta_api` and `whatsapp_twilio`), writes the channel and the
-  secrets to your config and vault, and restarts you when they finish.
+  credentials for Telegram, Discord, Slack, Feishu, Lark, DingTalk, QQ,
+  DeBox, WeCom and the two WhatsApp Business APIs, `whatsapp_meta_api` and
+  `whatsapp_twilio`). New secrets need an unlocked vault. Choose one of Feishu
+  and Lark per agent. WeCom signs in on restart. DeBox checks the App Key only.
+  After Finish, confirm the restart and test message delivery in both directions.
   Plain `whatsapp` is the QR link of a phone's WhatsApp or WhatsApp Business
   app; pick one of the two API platforms when the number lives in Meta's
   developer tools or in Twilio.

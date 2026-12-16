@@ -2,7 +2,7 @@
 QQ Bot platform adapter using the Official QQ Bot API (v2).
 
 Connects to the QQ Bot WebSocket Gateway for inbound events and uses the
-REST API (``api.sgroup.qq.com``) for outbound messages and media uploads.
+REST API (``api.bot.qq.com``) for outbound messages and media uploads.
 
 Configuration in config.yaml:
     platforms:
@@ -345,8 +345,8 @@ class QQAdapter(BasePlatformAdapter):
                 raise RuntimeError(f"Failed to get QQ Bot access token: {exc}") from exc
 
             token = data.get("access_token")
-            if not token:
-                raise RuntimeError(f"QQ Bot token response missing access_token: {data}")
+            if not isinstance(token, str) or not token.strip():
+                raise RuntimeError("QQ Bot token response missing access_token")
 
             expires_in = int(data.get("expires_in", 7200))
             self._access_token = token

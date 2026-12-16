@@ -10,7 +10,7 @@ MetaGraphClient`; this module is the connector's behaviour.
 
 ## What the operator enters
 
-An access token (a system user token: it does not expire), the WhatsApp
+An access token (check the system user's expiration setting), the WhatsApp
 Business Account ID, the phone number ID, and the app secret. The token and
 the secret are vaulted (``config/channel_secrets``); the two IDs are plain
 settings. Nothing is pasted into Meta.
@@ -445,7 +445,7 @@ class WhatsAppMetaAPIAdapter(BasePlatformAdapter):
                 "The WhatsApp (Meta Cloud API) connector needs its "
                 + ", ".join(missing)
                 + ". All three are in the Meta App Dashboard under WhatsApp, API Setup; use a "
-                "system user token (Business settings, System users) so it does not expire."
+                "system user token and check its expiration in Business settings."
             )
             logger.error("[whatsapp-meta-api] %s", message)
             self._set_fatal_error("whatsapp_meta_api_missing_config", message, retryable=False)
@@ -656,8 +656,8 @@ class WhatsAppMetaAPIAdapter(BasePlatformAdapter):
             if left < TOKEN_EXPIRY_WARNING_SECONDS:
                 warning = (
                     f"The access token expires {_iso(expires)} (it is a temporary token). "
-                    "Replace it with a system user token (Business settings, System users), "
-                    "which does not expire."
+                    "Replace it with a system user token and check its expiration "
+                    "in Business settings."
                 )
                 self._sender_caveat = self._sender_caveat or warning
 

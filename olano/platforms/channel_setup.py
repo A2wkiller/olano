@@ -28,9 +28,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
 
@@ -169,7 +171,6 @@ class PairingState:
     key: str = ""  # the _PAIRINGS key this state is stored under
     agent: str = ""  # the agent being paired
     extra_overrides: dict[str, Any] = field(default_factory=dict)  # channel entry overrides
-    bridge_spawned: bool = False  # True once we've spawned a bridge for this session
     bridge_proc: Any = None  # the bridge process this session spawned, if any
     bridge_log: Any = None  # its log file (Path)
     bridge_log_offset: int = 0  # log size before the spawn: what follows is this run's
@@ -261,6 +262,7 @@ async def _http_json(
             json=json_body,
             data=form,
             auth=auth,
+            allow_redirects=False,
             timeout=aiohttp.ClientTimeout(total=timeout),
         ) as resp:
             try:
@@ -274,13 +276,22 @@ async def _check(service: str, method: str, url: str, **kwargs: Any) -> tuple[in
     """:func:`_http_json`, with a failure to reach *service* said in plain
     words. Without it a timeout reached the page as a raw client exception."""
     try:
-        return await _http_json(method, url, **kwargs)
+        status, body = await _http_json(method, url, **kwargs)
     except Exception as exc:
-        logger.warning("channel connect: could not reach %s: %s", service, exc)
+        logger.warning("channel connect: could not reach %s: %s", service, type(exc).__name__)
         raise ValueError(
             f"Could not reach {service} to check these details. Nothing was saved; "
             "try again in a moment."
         ) from exc
+    if status in (408, 429) or status >= 500:
+        raise ValueError(
+            f"{service} is temporarily unavailable. Nothing was saved. Try again later."
+        )
+    return status, body
+
+
+def _text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
 
 def _need(creds: dict[str, str], name: str, message: str) -> str:
@@ -409,8 +420,8 @@ class WhatsAppMetaConnector(ChannelConnector):
         "For a WhatsApp Business number set up in Meta's developer tools. In the "
         "Meta App Dashboard (developers.facebook.com/apps) open your app, then "
         "WhatsApp, API Setup: the two IDs are listed there. Use a system user "
-        "token from Business settings, which does not expire; the temporary "
-        "token on that page stops working after 24 hours."
+        "token from Business settings and check its expiration setting. The "
+        "temporary token on the setup page expires after 24 hours."
     )
     fields = (
         ConnectorField(
@@ -454,31 +465,58 @@ class WhatsAppMetaConnector(ChannelConnector):
     )
 
     async def validate(self, creds: dict[str, str]) -> str:
-        from olano.platforms.whatsapp_meta_graph import DEFAULT_GRAPH_VERSION, GRAPH_BASE
+        from olano.platforms.whatsapp_meta_graph import (
+            DEFAULT_GRAPH_VERSION,
+            GRAPH_BASE,
+            appsecret_proof,
+        )
 
         token = _need(creds, "access_token", "Paste the access token.")
         number_id = _need(creds, "phone_number_id", "Enter the phone number ID.")
         waba_id = _need(creds, "waba_id", "Enter the WhatsApp Business Account ID.")
-        if not number_id.isdigit():
+        if not re.fullmatch(r"[0-9]+", number_id):
             raise ValueError(
                 "The phone number ID is digits only (it is not the phone number itself)."
             )
-        if not waba_id.isdigit():
+        if not re.fullmatch(r"[0-9]+", waba_id):
             raise ValueError("The WhatsApp Business Account ID is digits only.")
+        base = f"{GRAPH_BASE}/{DEFAULT_GRAPH_VERSION}"
+        secret = _text(creds.get("app_secret"))
+        proof = f"&appsecret_proof={appsecret_proof(token, secret)}" if secret else ""
+        headers = {"Authorization": f"Bearer {token}"}
         status, body = await _check(
             "Meta",
             "GET",
-            f"{GRAPH_BASE}/{DEFAULT_GRAPH_VERSION}/{number_id}"
-            "?fields=display_phone_number,verified_name",
-            headers={"Authorization": f"Bearer {token}"},
+            f"{base}/{number_id}?fields=id,display_phone_number,verified_name{proof}",
+            headers=headers,
         )
-        if status != 200 or body.get("error"):
-            reason = str((body.get("error") or {}).get("message") or "").strip()[:200]
-            raise ValueError(
-                "Meta did not accept the access token for that phone number ID"
-                + (f": {reason}" if reason else ".")
-            )
-        return str(body.get("display_phone_number") or body.get("verified_name") or "your number")
+        identity = _text(body.get("display_phone_number")) or _text(body.get("verified_name"))
+        if status != 200 or "error" in body or body.get("id") != number_id or not identity:
+            raise ValueError("Meta could not verify that access token and phone number ID.")
+
+        # Reading a phone alone proves nothing about the supplied WABA. Rebuild
+        # the next request from its cursor so the bearer stays on Graph.
+        edge = f"{base}/{waba_id}/phone_numbers?fields=id&limit=100{proof}"
+        url = edge
+        for _ in range(10):
+            status, page = await _check("Meta", "GET", url, headers=headers)
+            rows = page.get("data")
+            if status != 200 or "error" in page or not isinstance(rows, list):
+                break
+            if any(isinstance(row, dict) and row.get("id") == number_id for row in rows):
+                return identity
+            paging = page.get("paging")
+            if not isinstance(paging, dict) or not paging.get("next"):
+                break
+            cursors = paging.get("cursors")
+            after = _text(cursors.get("after")) if isinstance(cursors, dict) else ""
+            if not after:
+                break
+            url = f"{edge}&after={quote(after, safe='')}"
+        raise ValueError(
+            "Meta could not confirm this phone on that WhatsApp Business Account. "
+            "Check both IDs and the token's access to the account."
+        )
 
 
 class WhatsAppTwilioConnector(ChannelConnector):
@@ -502,7 +540,7 @@ class WhatsAppTwilioConnector(ChannelConnector):
             secret=False,
             extra=True,
             placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-            help="Starts with AC, followed by 32 letters and digits.",
+            help="Starts with AC, followed by 32 hexadecimal characters.",
         ),
         ConnectorField(
             name="auth_token",
@@ -522,14 +560,18 @@ class WhatsAppTwilioConnector(ChannelConnector):
 
     async def validate(self, creds: dict[str, str]) -> str:
         from olano.platforms.sms import TWILIO_API_BASE
-        from olano.platforms.whatsapp_twilio import normalize_whatsapp_address
+        from olano.platforms.twilio_content import SENDERS_API
+        from olano.platforms.whatsapp_twilio import SANDBOX_ADDRESSES, normalize_whatsapp_address
 
         sid = _need(creds, "account_sid", "Enter the Account SID.")
         token = _need(creds, "auth_token", "Paste the Auth Token.")
         number = _need(creds, "from_number", "Enter the WhatsApp number.")
-        if not (sid.startswith("AC") and len(sid) == 34 and sid.isalnum()):
-            raise ValueError("The Account SID starts with AC and is 34 characters long.")
-        if not normalize_whatsapp_address(number):
+        if not re.fullmatch(r"AC[0-9a-fA-F]{32}", sid):
+            raise ValueError(
+                "The Account SID starts with AC followed by 32 hexadecimal characters."
+            )
+        address = normalize_whatsapp_address(number)
+        if not re.fullmatch(r"whatsapp:[+][1-9][0-9]{1,14}", address):
             raise ValueError("Enter the WhatsApp number with its country code, e.g. +14155550123.")
         status, body = await _check(
             "Twilio", "GET", f"{TWILIO_API_BASE}/{sid}.json", basic_auth=(sid, token)
@@ -541,7 +583,27 @@ class WhatsAppTwilioConnector(ChannelConnector):
             )
         if status != 200:
             raise ValueError(f"Twilio could not check the account right now (HTTP {status}).")
-        return number
+        if body.get("sid") != sid or body.get("status") != "active":
+            raise ValueError("Twilio did not confirm an active account for that SID.")
+        if address in SANDBOX_ADDRESSES:
+            return number  # Shared sandbox numbers are absent from the sender list.
+
+        url = f"{SENDERS_API}?Channel=whatsapp&PageSize=50"
+        for _ in range(10):
+            status, page = await _check("Twilio", "GET", url, basic_auth=(sid, token))
+            senders = page.get("senders")
+            if status != 200 or not isinstance(senders, list):
+                break
+            for sender in senders:
+                if isinstance(sender, dict) and sender.get("sender_id") == address:
+                    if sender.get("status") != "ONLINE":
+                        raise ValueError("This WhatsApp sender is not online in Twilio.")
+                    return number
+            meta = page.get("meta")
+            url = _text(meta.get("next_page_url")) if isinstance(meta, dict) else ""
+            if not url.startswith(SENDERS_API + "?"):
+                break
+        raise ValueError("Twilio could not confirm that WhatsApp sender on this account.")
 
 
 class FeishuConnector(ChannelConnector):
@@ -550,6 +612,7 @@ class FeishuConnector(ChannelConnector):
     channel_type = "platform:feishu"
     mode = "token"
     #: Which cloud the app lives in; the adapter reads ``extra.domain``.
+    preset_extra = {"domain": "feishu"}
     api_base = "https://open.feishu.cn"
     console = "the Feishu Open Platform (open.feishu.cn/app)"
     instructions = (
@@ -568,7 +631,6 @@ class FeishuConnector(ChannelConnector):
         ConnectorField(
             name="app_secret",
             label="App Secret",
-            extra=True,
             placeholder="Paste the App Secret",
             help="From the same Credentials & Basic Info page.",
         ),
@@ -583,7 +645,13 @@ class FeishuConnector(ChannelConnector):
             f"{self.api_base}/open-apis/auth/v3/tenant_access_token/internal",
             json_body={"app_id": app_id, "app_secret": secret},
         )
-        if status != 200 or body.get("code") != 0 or not body.get("tenant_access_token"):
+        code = body.get("code")
+        if (
+            status != 200
+            or isinstance(code, bool)
+            or code != 0
+            or not _text(body.get("tenant_access_token"))
+        ):
             raise ValueError(
                 f"{self.label} did not accept that App ID and App Secret. Copy both "
                 f"again from {self.console}."
@@ -628,7 +696,6 @@ class DingTalkConnector(ChannelConnector):
         ConnectorField(
             name="client_secret",
             label="Client Secret (AppSecret)",
-            extra=True,
             placeholder="Paste the Client Secret",
             help="From the same Credentials page.",
         ),
@@ -643,7 +710,7 @@ class DingTalkConnector(ChannelConnector):
             "https://api.dingtalk.com/v1.0/oauth2/accessToken",
             json_body={"appKey": client_id, "appSecret": secret},
         )
-        if status != 200 or not body.get("accessToken"):
+        if status != 200 or not _text(body.get("accessToken")):
             raise ValueError(
                 "DingTalk did not accept that Client ID and Client Secret. Copy "
                 "both again from your app's Credentials page."
@@ -685,7 +752,7 @@ class QQBotConnector(ChannelConnector):
         status, body = await _check(
             "QQ", "POST", TOKEN_URL, json_body={"appId": app_id, "clientSecret": secret}
         )
-        if status != 200 or not body.get("access_token"):
+        if status != 200 or not _text(body.get("access_token")):
             raise ValueError(
                 "QQ did not accept that AppID and Client Secret. Copy both again "
                 "from the developer console."
@@ -715,7 +782,7 @@ class DeBoxConnector(ChannelConnector):
             label="App Secret",
             required=False,
             placeholder="Paste the App Secret",
-            help="Only if BotMother shows one for your bot. Stored encrypted in the vault.",
+            help="Optional. The bot identity check only verifies the App Key.",
         ),
     )
 
@@ -734,14 +801,19 @@ class DeBoxConnector(ChannelConnector):
         status, body = await _check(
             "DeBox", "POST", f"{DEFAULT_API_BASE}/openapi/{_BOT_GET_ME}", headers=headers
         )
-        if status != 200 or not body.get("ok"):
+        result = body.get("result")
+        if (
+            status != 200
+            or body.get("ok") is not True
+            or body.get("success") is False
+            or not isinstance(result, dict)
+            or not (_text(result.get("name")) or _text(result.get("user_id")))
+        ):
             raise ValueError(
                 "DeBox did not accept that App Key. Copy it again from BotMother, "
                 "your bot's management page, Credentials."
             )
-        raw = body.get("result")
-        result: dict[str, Any] = raw if isinstance(raw, dict) else {}
-        return str(result.get("name") or result.get("username") or "your bot")
+        return _text(result.get("name")) or _text(result.get("user_id"))
 
 
 class WeComConnector(ChannelConnector):
@@ -826,16 +898,18 @@ class WhatsAppConnector(ChannelConnector):
                 "e.g. 15551234567 (the + is not needed)."
             )
         state = pairing_state(key)
-        extra = dict(state.extra_overrides) if state else {}
-        # The user may tap "get pairing code" before the QR poll has a bridge up;
-        # ensure one is running (idempotent — a live bridge is reused).
-        await self._ensure_bridge(key, agent, extra)
-        port, _ = WhatsAppAdapter.resolve_runtime_layout(agent, extra)
-        # A bridge that is not answering yet (still starting, or being restarted
-        # after a stale session was cleared) is a "wait", not a transport error.
-        if await self._bridge_health(port) is None:
-            if state is not None and state.status == "error":
-                raise ValueError(state.detail or "WhatsApp could not be started.")
+        if state is None or state.agent != agent:
+            raise ValueError(self.NOT_READY)
+        if state.status == "error":
+            raise ValueError(state.detail or "WhatsApp could not be started.")
+        if state.status == "done":
+            raise ValueError("WhatsApp is already paired.")
+        # Only the background poll owns the process. A phone request must never
+        # spawn an untracked bridge, including during cancellation or recovery.
+        port, _ = WhatsAppAdapter.resolve_runtime_layout(agent, state.extra_overrides)
+        generation = state.bridge_proc
+        health = await self._bridge_health(port)
+        if not health or health.get("status") not in ("qr", "connecting"):
             raise ValueError(self.NOT_READY)
         import aiohttp
 
@@ -844,37 +918,50 @@ class WhatsAppConnector(ChannelConnector):
                 async with session.post(
                     f"http://127.0.0.1:{port}/pair-code",
                     json={"number": digits},
+                    allow_redirects=False,
                     timeout=aiohttp.ClientTimeout(total=10),
                 ) as resp:
                     body = await resp.json(content_type=None)
-                    if resp.status != 200:
-                        raise ValueError(
-                            str((body or {}).get("error") or "Pairing code unavailable right now.")
-                        )
-                    code = str((body or {}).get("code") or "")
-        except ValueError:
-            raise
+                    status = resp.status
         except Exception as exc:
-            logger.warning("whatsapp pair-code (%s) failed: %s", key, exc)
+            logger.warning("whatsapp pair-code (%s) failed: %s", key, type(exc).__name__)
             raise ValueError(self.NOT_READY) from exc
-        if not code:
-            raise ValueError("The bridge returned no pairing code — try the QR instead.")
-        state = pairing_state(key)
-        if state is not None:
-            state.pair_code = code
-            state.touch()
+        if status == 409:
+            raise ValueError("WhatsApp is already paired.")
+        code = _text(body.get("code")) if isinstance(body, dict) else ""
+        if (
+            status != 200
+            or not code
+            or pairing_state(key) is not state
+            or generation is not state.bridge_proc
+            or state.status in ("error", "done")
+        ):
+            raise ValueError(self.NOT_READY)
+        state.pair_code = code
+        state.touch()
         return code
+
+    @staticmethod
+    def _forget_codes(state: PairingState) -> None:
+        state.qr_data = state.qr_image = state.pair_code = ""
 
     async def _run(self, state: PairingState) -> None:
         try:
             await self._pair(state)
-        except asyncio.CancelledError:  # pragma: no cover - teardown
+        except asyncio.CancelledError:
             raise
         except Exception as exc:
-            logger.warning("whatsapp pairing (%s) failed: %s", state.key, exc)
+            logger.warning("whatsapp pairing (%s) failed: %s", state.key, type(exc).__name__)
             state.status = "error"
-            state.detail = f"Pairing failed: {exc}"
+            state.detail = (
+                str(exc) if isinstance(exc, ValueError) else "WhatsApp could not be started."
+            )
             state.touch()
+            if callable(state.cleanup):
+                state.cleanup()
+                state.cleanup = None
+        finally:
+            self._forget_codes(state)
 
     @staticmethod
     async def _bridge_health(port: int) -> dict[str, Any] | None:
@@ -884,6 +971,7 @@ class WhatsAppConnector(ChannelConnector):
             async with aiohttp.ClientSession() as session:
                 async with session.get(
                     f"http://127.0.0.1:{port}/health",
+                    allow_redirects=False,
                     timeout=aiohttp.ClientTimeout(total=2),
                 ) as resp:
                     if resp.status == 200:
@@ -893,56 +981,44 @@ class WhatsAppConnector(ChannelConnector):
             return None
         return None
 
-    async def _ensure_bridge(self, key: str, agent: str, extra: dict[str, Any]) -> int:
-        """Make sure a reachable bridge exists for this agent; return its port.
+    async def _spawn(self, state: PairingState) -> None:
+        """Only the pairing task spawns. Record an early exit for the same poll logic."""
+        from olano.platforms.whatsapp import BridgeStartupExit, WhatsAppAdapter
 
-        Reuses a live bridge (the runtime adapter, or one we spawned earlier in
-        this pairing session); otherwise spawns the bundled bridge via the
-        adapter's shared spawn path (npm install + logged output + fail-fast),
-        which is the fix for a silent crash showing as "cannot connect".
-        """
-        from olano.platforms.whatsapp import WhatsAppAdapter
-
-        port, _ = WhatsAppAdapter.resolve_runtime_layout(agent, extra)
-        current = await self._bridge_health(port)
-        if current is not None:
-            if str(current.get("status")) == "logged_out":
-                raise ValueError(
-                    "WhatsApp logged this session out. Re-pair from the dashboard "
-                    "(Connections → WhatsApp), which can clear the stale session."
-                )
-            return port
-        state = pairing_state(key)
-        if state is not None and state.bridge_spawned:
-            return port  # our spawn is still coming up; don't double-spawn
-        await self._spawn(state, agent, extra)
-        return port
-
-    async def _spawn(self, state: PairingState | None, agent: str, extra: dict[str, Any]) -> None:
-        """Spawn the bundled bridge and remember the process and where its log
-        starts, so the poll can tell "still starting" from "exited", and why."""
-        from olano.platforms.whatsapp import WhatsAppAdapter
-
+        agent, extra = state.agent, dict(state.extra_overrides)
         _, session_path = WhatsAppAdapter.resolve_runtime_layout(agent, extra)
         log_path = session_path.parent / "bridge.log"
         try:
             offset = log_path.stat().st_size
-        except OSError:
+        except FileNotFoundError:
             offset = 0
-        if state is not None:
-            # Claimed before the (slow) spawn so a second caller does not start another.
-            state.bridge_spawned = True
+
+        def _spawn_bridge() -> tuple[Any, Any]:
+            try:
+                _, process, path = WhatsAppAdapter.spawn_pairing_bridge(agent, extra)
+                return process, path
+            except BridgeStartupExit as exc:
+                return exc.process, exc.log
+
+        # Cancelling a to_thread await cannot stop Popen in the worker. Reap
+        # its eventual result even when the link disappears during npm install.
+        task = asyncio.create_task(asyncio.to_thread(_spawn_bridge))
         try:
-            # Blocking spawn (npm install, port cleanup) off the event loop.
-            _, proc, log = await asyncio.to_thread(
-                WhatsAppAdapter.spawn_pairing_bridge, agent, extra
-            )
-        except Exception:
-            if state is not None:
-                state.bridge_spawned = False
+            proc, log = await asyncio.shield(task)
+        except asyncio.CancelledError:
+
+            def _reap(finished: asyncio.Task) -> None:
+                if not finished.cancelled():
+                    with contextlib.suppress(Exception):
+                        finished.result()[0].terminate()
+
+            task.add_done_callback(_reap)
             raise
-        if state is None:
-            return
+        except Exception as exc:
+            raise ValueError(
+                "WhatsApp could not be started. Ask the operator to check the bridge."
+            ) from exc
+
         state.bridge_proc = proc
         state.bridge_log = log
         state.bridge_log_offset = offset
@@ -974,19 +1050,24 @@ class WhatsAppConnector(ChannelConnector):
 
         proc = state.bridge_proc
         logged_out = self.LOGGED_OUT_MARKER in self._log_since_spawn(state)
-        if not logged_out or state.session_reset:
+        if not logged_out or state.session_reset or getattr(proc, "returncode", None) != 1:
             raise ValueError(
                 "WhatsApp could not be started on the server "
                 f"(the bridge stopped with code {getattr(proc, 'returncode', '?')}). "
                 "Open a fresh link to try again; if it keeps happening, ask the "
                 "person who runs this deployment to check the WhatsApp bridge log."
             )
+        _, session_path = WhatsAppAdapter.resolve_runtime_layout(state.agent, state.extra_overrides)
+        if state.extra_overrides.get("session_path") is not None or session_path.is_symlink():
+            raise ValueError("WhatsApp logged out. Ask the operator to check the custom session.")
         state.session_reset = True
-        agent, extra = state.agent, dict(state.extra_overrides)
-        _, session_path = WhatsAppAdapter.resolve_runtime_layout(agent, extra)
+        self._forget_codes(state)
+        state.cleanup = None
+        state.bridge_proc = None
 
         def _clear() -> None:
-            shutil.rmtree(session_path, ignore_errors=True)
+            if session_path.exists():
+                shutil.rmtree(session_path)
             session_path.mkdir(parents=True, exist_ok=True)
 
         await asyncio.to_thread(_clear)
@@ -994,8 +1075,7 @@ class WhatsAppConnector(ChannelConnector):
         state.status = "waiting"
         state.detail = "The old WhatsApp link had expired. Preparing a new code…"
         state.touch()
-        state.bridge_proc = None
-        await self._spawn(state, agent, extra)
+        await self._spawn(state)
 
     async def _pair(self, state: PairingState) -> None:
         from olano.platforms.whatsapp import WhatsAppAdapter
@@ -1006,11 +1086,13 @@ class WhatsAppConnector(ChannelConnector):
         async def health() -> dict[str, Any] | None:
             return await self._bridge_health(port)
 
-        # Spawn (or reuse) the bridge through the shared, npm-aware path.
-        await self._ensure_bridge(state.key, agent, extra)
+        # A running adapter belongs to the runtime. Only inspect or reset a
+        # process started by this pairing, never one we merely discovered.
+        if await health() is None:
+            await self._spawn(state)
 
-        deadline = time.time() + self.PAIR_TIMEOUT_SECONDS
-        while time.time() < deadline:
+        deadline = time.monotonic() + self.PAIR_TIMEOUT_SECONDS
+        while time.monotonic() < deadline:
             body = await health()
             if body is not None:
                 status = str(body.get("status") or "")
@@ -1029,12 +1111,23 @@ class WhatsAppConnector(ChannelConnector):
                     state.detail = "Scan with WhatsApp → Linked devices."
                     state.touch()
                 elif status == "logged_out":
-                    raise ValueError("WhatsApp logged this session out — ask for a fresh link.")
+                    if state.bridge_proc is None:
+                        raise ValueError("WhatsApp logged out. Ask the operator to re-pair it.")
+                    # The bridge reports logout just before exiting. Wait for
+                    # the exit and log evidence before touching session data.
+                    self._forget_codes(state)
+                    state.status = "waiting"
+                    state.detail = "Checking the WhatsApp session."
+                    state.touch()
                 else:
                     state.status = "waiting"
                     state.detail = "Starting WhatsApp…"
                     state.touch()
-            elif state.bridge_proc is not None and state.bridge_proc.poll() is not None:
+            if (
+                (body is None or body.get("status") == "logged_out")
+                and state.bridge_proc is not None
+                and state.bridge_proc.poll() is not None
+            ):
                 await self._recover_exited_bridge(state)
             await asyncio.sleep(self.POLL_SECONDS)
         raise ValueError("Pairing timed out — open a fresh link to try again.")

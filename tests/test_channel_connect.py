@@ -173,7 +173,7 @@ async def test_save_validates_persists_and_marks_completed(monkeypatch):
     monkeypatch.setattr(loader, "load_agent_config", lambda name: _FakeCfg())
     written: dict = {}
     monkeypatch.setattr(
-        admin_agents, "update_agent", lambda name, updates: written.update({name: updates})
+        admin_agents, "update_agent", lambda name, updates, **kw: written.update({name: updates})
     )
 
     flow = flows.get_flow("channel-connect")
@@ -197,7 +197,7 @@ async def test_save_merges_operator_overrides_into_the_entry(monkeypatch):
     monkeypatch.setattr(loader, "load_agent_config", lambda name: _FakeCfg())
     written: dict = {}
     monkeypatch.setattr(
-        admin_agents, "update_agent", lambda name, updates: written.update({name: updates})
+        admin_agents, "update_agent", lambda name, updates, **kw: written.update({name: updates})
     )
 
     link = _link(entries={"telegram": {"allowed_users": [123456789]}})
@@ -238,7 +238,7 @@ def test_persist_replaces_same_type_and_appends_new(monkeypatch):
     monkeypatch.setattr(loader, "load_agent_config", lambda name: _FakeCfg(channels=existing))
     written: dict = {}
     monkeypatch.setattr(
-        admin_agents, "update_agent", lambda name, updates: written.update({name: updates})
+        admin_agents, "update_agent", lambda name, updates, **kw: written.update({name: updates})
     )
 
     _persist_channel_entry("merli", {"type": "platform:telegram", "token": "new"})
@@ -310,18 +310,22 @@ def test_lark_is_feishu_with_the_international_domain():
     entry = channel_setup.get_connector("lark").build_entry(_GOOD_CREDS["lark"])
     assert entry["type"] == "platform:feishu"
     assert entry["extra"]["domain"] == "lark"
-    assert (
-        "domain"
-        not in channel_setup.get_connector("feishu").build_entry(_GOOD_CREDS["feishu"])["extra"]
-    )
+    feishu = channel_setup.get_connector("feishu").build_entry(_GOOD_CREDS["feishu"])
+    assert feishu["extra"]["domain"] == "feishu"
 
 
 async def test_meta_validate_reads_the_number_and_reports_metas_refusal(monkeypatch):
     seen: dict = {}
 
     async def ok(method, url, **kw):
+        if "/phone_numbers?" in url:
+            return 200, {"data": [{"id": "106540352242922"}]}
         seen.update(url=url, headers=kw.get("headers"))
-        return 200, {"display_phone_number": "+65 8123 4567", "verified_name": "Shop"}
+        return 200, {
+            "id": "106540352242922",
+            "display_phone_number": "+65 8123 4567",
+            "verified_name": "Shop",
+        }
 
     monkeypatch.setattr(channel_setup, "_http_json", ok)
     connector = channel_setup.get_connector("whatsapp_meta_api")
@@ -333,7 +337,7 @@ async def test_meta_validate_reads_the_number_and_reports_metas_refusal(monkeypa
         return 400, {"error": {"message": "Unsupported get request."}}
 
     monkeypatch.setattr(channel_setup, "_http_json", refused)
-    with pytest.raises(ValueError, match="Unsupported get request"):
+    with pytest.raises(ValueError, match="Meta could not verify"):
         await connector.validate(_GOOD_CREDS["whatsapp_meta_api"])
     with pytest.raises(ValueError, match="digits only"):
         await connector.validate({**_GOOD_CREDS["whatsapp_meta_api"], "phone_number_id": "+65 81"})
@@ -400,7 +404,7 @@ async def test_optional_field_may_be_left_empty_and_unchecked_is_not_called_conn
     monkeypatch.setattr(loader, "load_agent_config", lambda name: _FakeCfg())
     written: dict = {}
     monkeypatch.setattr(
-        admin_agents, "update_agent", lambda name, updates: written.update({name: updates})
+        admin_agents, "update_agent", lambda name, updates, **kw: written.update({name: updates})
     )
 
     async def http(method, url, **kw):
@@ -438,7 +442,7 @@ def test_reconnecting_keeps_the_settings_already_under_extra(monkeypatch):
     monkeypatch.setattr(loader, "load_agent_config", lambda name: _FakeCfg(channels=existing))
     written: dict = {}
     monkeypatch.setattr(
-        admin_agents, "update_agent", lambda name, updates: written.update({name: updates})
+        admin_agents, "update_agent", lambda name, updates, **kw: written.update({name: updates})
     )
     entry = channel_setup.get_connector("whatsapp_twilio").build_entry(
         _GOOD_CREDS["whatsapp_twilio"]
