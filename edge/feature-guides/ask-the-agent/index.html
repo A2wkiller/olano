@@ -2349,7 +2349,7 @@ has the knobs). Every agent has these tools by default:</p>
 <tr>
 <td>Connect a messenger</td>
 <td><code>magic_link_connect_channels</code></td>
-<td>one page per platform: QR for WhatsApp and WeChat (WhatsApp also offers a phone-number pairing code); pasted credentials, checked against the service before anything is saved, for Telegram, Discord, Slack, WhatsApp Business on Meta's Cloud API or on Twilio, Feishu, Lark, DingTalk, QQ and DeBox; WeCom credentials are saved and checked when the agent restarts. Signal and SMS need server-side setup and are connected from the agent's Connectors tab instead</td>
+<td>Pair WhatsApp or WeChat by QR. WhatsApp also offers a phone code. Enter credentials for Telegram, Discord, Slack, WhatsApp Business (Meta or Twilio), Feishu, Lark, DingTalk, QQ, DeBox or WeCom. WeCom signs in after restart. Signal and SMS need server setup through the Connectors tab.</td>
 </tr>
 <tr>
 <td>Edit the bot's instructions</td>
@@ -2373,6 +2373,7 @@ has the knobs). Every agent has these tools by default:</p>
 </tr>
 </tbody>
 </table>
+<p>The vault must be available to save new messenger secrets. Choose either Feishu or Lark for an agent. They share one channel, so the last one saved replaces the other. For Meta, check that both IDs belong together and supply the app secret to receive messages. For Twilio, use an online sender or the shared sandbox. DeBox checks the App Key and bot identity. This check cannot confirm an optional App Secret. After finishing setup, check the agent has restarted and send a test message in each direction.</p>
 <p>Only the bot's owners can ask for a link (on a messenger, the channel's
 allowed-users list), group chats are refused, and on the stricter security
 profiles every link raises an approval card first. <strong>Never paste a key into a
