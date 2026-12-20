@@ -115,6 +115,46 @@ def file_compress(
         return f"[tool-error] file_compress: {exc}"
 
 
+def _archive_stem(path: Path) -> str:
+    """``backup.tar.gz`` -> ``backup``: the directory an archive unpacks into."""
+    name = path.name
+    for suffix in (".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".txz", ".tar", ".zip"):
+        if name.lower().endswith(suffix):
+            return name[: -len(suffix)]
+    return path.stem
+
+
+def _safe_tar_members(tf: tarfile.TarFile, dest: Path) -> tuple[list[tarfile.TarInfo], int]:
+    """The members of ``tf`` that stay inside ``dest``, and how many were dropped.
+
+    ``TarFile.extractall`` trusts the archive: a member named ``../../x`` is
+    written outside the destination, and a symlink member is created pointing
+    wherever the archive says. An agent unpacks archives it downloaded or was
+    sent, so the workspace boundary would otherwise be decided by the archive.
+    Absolute names, ``..`` components, links and special files are refused.
+    """
+    base = dest.resolve()
+    safe: list[tarfile.TarInfo] = []
+    skipped = 0
+    for member in tf.getmembers():
+        name = member.name.replace("\\", "/")
+        if (
+            name.startswith("/")
+            or ".." in Path(name).parts
+            or member.issym()
+            or member.islnk()
+            or not (member.isfile() or member.isdir())
+        ):
+            skipped += 1
+            continue
+        target = (base / name).resolve()
+        if target != base and base not in target.parents:
+            skipped += 1
+            continue
+        safe.append(member)
+    return safe, skipped
+
+
 @tool
 def file_decompress(
     archive_path: Annotated[str, "Path to zip or tar.gz archive"],
@@ -126,15 +166,17 @@ def file_decompress(
         if not src.exists():
             return f"[tool-error] file_decompress: {archive_path} not found."
 
-        dest = destination or str(src.parent / src.stem)
+        dest = destination or str(src.parent / _archive_stem(src))
         Path(dest).mkdir(parents=True, exist_ok=True)
+        skipped = 0
 
         if archive_path.endswith(".zip"):
             with zipfile.ZipFile(str(src), "r") as zf:
                 zf.extractall(dest)
         elif archive_path.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar")):
             with tarfile.open(str(src), "r:*") as tf:
-                tf.extractall(dest)
+                members, skipped = _safe_tar_members(tf, Path(dest))
+                tf.extractall(dest, members=members)
         else:
             return f"Unsupported archive format: {src.suffix}. Supported: .zip, .tar.gz, .tgz"
 
@@ -145,7 +187,8 @@ def file_decompress(
 
             _ensure_sandbox_shared_dir(Path(dest), recursive=True)
         extracted = list(Path(dest).rglob("*"))
-        return f"Extracted {len(extracted)} items to {dest}"
+        note = f"; skipped {skipped} unsafe archive entries" if skipped else ""
+        return f"Extracted {len(extracted)} items to {dest}{note}"
     except Exception as exc:
         return f"[tool-error] file_decompress: {exc}"
 
