@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
+from zoneinfo import ZoneInfo
 
 from olano.config.agent_config import AgentConfig
 from olano.scheduler.cron import (
@@ -264,6 +265,16 @@ class TestCronMatches:
         now = datetime.now(timezone.utc)
         assert _cron_matches("every day at noon", now) is True
         assert _cron_matches("a b c d e", now) is True
+
+    def test_the_expression_is_read_on_nows_clock(self) -> None:
+        # A heartbeat `when:` is wall clock on the zone `now` carries. Read on
+        # the host's zone instead, the answer depends on where the box runs:
+        # 09:00 in Kolkata is 03:30 UTC, and a UTC host would look for 09:00 UTC.
+        instant = datetime(2026, 12, 21, 3, 30, tzinfo=timezone.utc)
+        kolkata = instant.astimezone(ZoneInfo("Asia/Kolkata"))
+        assert kolkata.hour == 9
+        assert _cron_matches("0 9 * * *", kolkata) is True
+        assert _cron_matches("0 9 * * *", instant) is False
 
     def test_lookback_scales_with_poll_interval(self) -> None:
         # A cron that fired ~30 min ago is inside an hourly poll's window but

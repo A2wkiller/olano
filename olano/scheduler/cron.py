@@ -2058,7 +2058,14 @@ def _save_state(path: Path, state: dict[str, str]) -> None:
 def _cron_matches(cron_expr: str, now: datetime, lookback_minutes: int = 5) -> bool:
     """Quick check if a cron expression would have fired within the last poll
     window (``lookback_minutes`` — the heartbeat interval, so no fire time falls
-    between two polls)."""
+    between two polls).
+
+    The expression is read on ``now``'s own clock: an aware ``now`` gives the
+    trigger its zone, so the answer never depends on the host's TZ. Left to
+    APScheduler's default, an expression was read in the host's local zone while
+    the fire time was compared against a UTC ``now``, and a heartbeat ``when:``
+    line fired hours early or late on every box whose TZ was not UTC.
+    """
     try:
         from apscheduler.triggers.cron import CronTrigger
 
@@ -2074,6 +2081,7 @@ def _cron_matches(cron_expr: str, now: datetime, lookback_minutes: int = 5) -> b
             day=day,
             month=month,
             day_of_week=clock.standard_weekdays(day_of_week),
+            timezone=now.tzinfo,
         )
         # Get next fire time from one poll interval ago
         prev = now - timedelta(minutes=lookback_minutes)

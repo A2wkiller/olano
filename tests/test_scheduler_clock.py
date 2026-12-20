@@ -174,7 +174,7 @@ class TestMissedFire:
         )
 
     def test_latest_due_fire_picks_the_newest_of_several(self) -> None:
-        hourly = CronTrigger(minute="0")
+        hourly = CronTrigger(minute="0", timezone=UTC)
         due = clock.latest_due_fire(
             hourly, now=MONDAY_0000Z + timedelta(hours=3, minutes=10), not_before=MONDAY_0000Z
         )
