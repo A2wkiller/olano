@@ -65,6 +65,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -573,7 +574,47 @@ def remote_operation(engine: RevisionsEngine, op: str, by: str = "") -> Iterator
 # ── the sync itself ─────────────────────────────────────────────────────────
 
 
-@dataclass
+def _merge_tree_unavailable(stderr: str) -> bool:
+    """True when git answered ``merge-tree --write-tree`` with a refusal.
+
+    git before 2.38 only has ``git merge-tree <base-tree> <branch1> <branch2>``,
+    so the ``--write-tree`` form is a usage error rather than a merge result:
+    2.34 says ``fatal: unknown rev --write-tree`` when revs follow it, and
+    ``usage: git merge-tree ...`` when they do not.
+    """
+    lowered = stderr.lower()
+    if "merge-tree" not in lowered and "--write-tree" not in lowered:
+        return False
+    return "usage:" in lowered or "unknown rev" in lowered
+
+
+def merge_tree_version_hint() -> str:
+    """The git version this box runs, for the too-old message."""
+    try:
+        proc = subprocess.run(["git", "--version"], capture_output=True, text=True, timeout=10)
+        return proc.stdout.strip() or "git --version returned nothing"
+    except (OSError, subprocess.SubprocessError):  # pragma: no cover - odd hosts
+        return "git --version is unavailable"
+
+
+@lru_cache(maxsize=1)
+def merge_tree_supported() -> bool:
+    """Whether this box's git can merge two histories without a work tree.
+
+    ``git merge-tree --write-tree`` landed in git 2.38. The pull path needs it
+    whenever the box and the remote both moved, so callers that want to skip
+    that work (tests, doctor checks) ask here instead of re-parsing stderr.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "merge-tree", "-h"], capture_output=True, text=True, timeout=10
+        )
+    except (OSError, subprocess.SubprocessError):  # pragma: no cover - odd hosts
+        return False
+    return "--write-tree" in (proc.stdout + proc.stderr)
+
+
+@dataclass(frozen=True)
 class _MergeTree:
     tree: str
     conflicts: list[dict[str, Any]] = field(default_factory=list)
@@ -855,6 +896,18 @@ class RemoteSync:
         proc = self.engine._git_proc("merge-tree", "--write-tree", "-z", ours, theirs)
         if proc.returncode not in (0, 1):
             err = proc.stderr.strip()
+            if _merge_tree_unavailable(err) or not merge_tree_supported():
+                # git older than 2.38 has a merge-tree, but not the --write-tree
+                # form: it answers with its usage line. Left alone that reaches
+                # the user as "usage: git merge-tree <base-tree> <branch1>
+                # <branch2>", which says nothing about what to do.
+                raise RemoteError(
+                    "This box's git is older than 2.38, so it cannot merge two "
+                    "diverged histories (git merge-tree --write-tree). Upgrade git "
+                    f"({merge_tree_version_hint()}) and pull again, or force push "
+                    "to replace the remote history.",
+                    "git_too_old",
+                )
             if "unrelated histories" in err:
                 raise RemoteError(
                     f"{self.label}'s history shares no commit with this box's, so the two "

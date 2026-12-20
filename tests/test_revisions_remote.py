@@ -23,6 +23,14 @@ from olano.revisions.remote import RemoteError, RemoteSync
 
 pytestmark = pytest.mark.skipif(not RevisionsEngine.available(), reason="git not installed")
 
+# Merging two diverged histories uses ``git merge-tree --write-tree``, which git
+# only grew in 2.38. On an older git the pull path reports that plainly (see
+# remote.merge_tree_supported); the merge tests have nothing to exercise there.
+needs_merge_tree = pytest.mark.skipif(
+    not remote.merge_tree_supported(),
+    reason="git older than 2.38: no `merge-tree --write-tree`",
+)
+
 _GIT_ENV = {
     "GIT_AUTHOR_NAME": "someone",
     "GIT_AUTHOR_EMAIL": "someone@example.com",
@@ -370,6 +378,7 @@ class TestPull:
         assert result["kept"] == [AGENT]
         assert result["deleted"] == ["agents/merli/workspace/SOUL.md"]
 
+    @needs_merge_tree
     def test_clean_merge_of_both_sides(self, syncer: RemoteSync, upstream: Upstream, engine, home):
         theirs = upstream.write("agents/merli/workspace/SOUL.md", "from github\n").push()
         (home / "agents/merli/workspace/IDEAS.md").write_text("from this box\n")
@@ -411,6 +420,7 @@ class TestPull:
         assert "line one" in (home / MEMORY).read_text()
 
 
+@needs_merge_tree
 class TestConflicts:
     @pytest.fixture
     def conflicted(self, syncer: RemoteSync, upstream: Upstream, engine, home) -> dict:
@@ -927,6 +937,7 @@ class TestDocumentsMediaAndLimits:
         assert os.access(home / "agents/merli/workspace/run.sh", os.X_OK)
         assert "agents/merli/workspace/charts/a.png" in result["written"]
 
+    @needs_merge_tree
     def test_a_binary_conflict_is_resolved_by_picking_a_side(
         self, syncer: RemoteSync, upstream: Upstream, engine, home: Path
     ):
