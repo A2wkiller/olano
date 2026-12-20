@@ -37,6 +37,11 @@ def chowned(monkeypatch) -> list[tuple[str, int, int, bool]]:
             pass
 
     monkeypatch.setattr(builder.os, "chown", fake_chown)
+    # The re-own skips entries that already belong to the sandbox user, so a
+    # suite running AS uid 1000 (the runtime's own container) would record
+    # nothing. Judge every entry by ids the test process does not have.
+    monkeypatch.setattr(builder, "SANDBOX_UID", 4242)
+    monkeypatch.setattr(builder, "SANDBOX_GID", 4242)
     return calls
 
 

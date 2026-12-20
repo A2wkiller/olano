@@ -285,6 +285,10 @@ def test_hand_off_skips_workspaces_and_is_throttled(home, monkeypatch):
     (home / "skills" / "demo").mkdir()
     chowned: list[Path] = []
     monkeypatch.setattr(fleet_access.os, "geteuid", lambda: 0)
+    # The hand-off skips entries that already belong to the sandbox uid, so a
+    # suite running AS that uid (uid 1000, as the runtime's own container does)
+    # would find nothing to re-own. Judge every entry by a uid nothing here has.
+    monkeypatch.setattr(builder, "SANDBOX_UID", 4242)
     monkeypatch.setattr(builder, "chown_for_sandbox", lambda p: chowned.append(Path(p)) or True)
     fleet_access._reset_handoff_throttle()
     roots = fleet_access.fleet_roots(_god())
