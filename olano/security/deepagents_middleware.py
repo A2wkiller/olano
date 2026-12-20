@@ -364,6 +364,37 @@ def _fleet_root_outside_workspace(
     return fleet_root_for_path(path, fleet_roots)
 
 
+def _symlink_escape_reason(
+    path_text: str, path: Path, workspace_root: Path, mounts: list[SharedMount]
+) -> str:
+    """Why *path* leaves the workspace by being a symlink, or ``""``.
+
+    The boundary test below is lexical on purpose (a shared projection has to
+    stay recognisable as ``<workspace>/shared/...``), but that leaves where the
+    path really lands to whatever symlink it passes through: ``ln -s
+    ~/.olano/vault/db notes`` inside the workspace reads the vault, and a clone
+    or an archive can carry such a link in. A shared projection is exactly this
+    kind of link, so a target inside a mount source is the one allowed escape.
+    """
+    try:
+        real = path.resolve()
+    except (OSError, RuntimeError):
+        return ""
+    try:
+        real.relative_to(workspace_root.resolve())
+        return ""
+    except ValueError:
+        pass
+    for mount in mounts:
+        for source in (mount.source, mount.source.resolve()):
+            try:
+                real.relative_to(source)
+                return ""
+            except ValueError:
+                continue
+    return f"Path '{path_text}' leaves the workspace through a symlink (it points at '{real}')."
+
+
 def _filesystem_boundary_reason(
     *,
     path_text: str,
@@ -379,6 +410,12 @@ def _filesystem_boundary_reason(
         if source_mount is not None:
             return "", source_mount
         return f"Path '{path_text}' is outside the workspace and active shared paths.", None
+
+    # Inside the workspace by name only? A symlink there reads and writes
+    # wherever it points, so ask where it really lands.
+    symlink_reason = _symlink_escape_reason(path_text, resolved_path, workspace_root, mounts)
+    if symlink_reason:
+        return symlink_reason, None
 
     shared_root = workspace_root / "shared"
     if resolved_path == shared_root:

@@ -262,3 +262,59 @@ async def test_the_model_never_receives_the_recording(tmp_path: Path) -> None:
         for block in (result.content if isinstance(result.content, list) else [])
     )
     assert len(str(result.content)) < 2000
+
+
+# ── the workspace boundary is where the path really lands ────────────────────
+
+
+def test_a_symlink_out_of_the_workspace_is_refused(tmp_path):
+    """The boundary is lexical, so a link the agent can make would escape it.
+
+    ``ln -s ~/.olano/vault/vault.db notes`` inside a workspace names a file the
+    agent may not read; the check has to follow the link to say no.
+    """
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    secret = tmp_path / "secret.txt"
+    secret.write_text("outside the workspace\n", encoding="utf-8")
+    (ws / "notes").symlink_to(secret)
+
+    reason = mw._file_read_block_reason(
+        tool_name="read_file", args={"path": "notes"}, workspace_root=ws, mounts=[]
+    )
+
+    assert "symlink" in reason, reason
+    assert str(secret) in reason, reason
+
+
+def test_a_symlink_is_not_a_write_target_either(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep me\n", encoding="utf-8")
+    (ws / "notes").symlink_to(outside)
+    cfg = AgentConfig(name="writer", system_prompt="x")
+    cfg.security.trust_level = 3
+
+    reason = mw._file_write_block_reason(
+        tool_name="write_file",
+        args={"path": "notes"},
+        config=cfg,
+        workspace_root=ws,
+        mounts=[],
+    )
+
+    assert "symlink" in reason, reason
+
+
+def test_an_ordinary_file_in_the_workspace_is_still_readable(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "plain.txt").write_text("fine\n", encoding="utf-8")
+
+    assert (
+        mw._file_read_block_reason(
+            tool_name="read_file", args={"path": "plain.txt"}, workspace_root=ws, mounts=[]
+        )
+        == ""
+    )
